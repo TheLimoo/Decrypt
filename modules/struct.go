@@ -7,7 +7,7 @@ type Module struct {
 	ApkAuthor string
 	Proto     []string
 	Extension string
-	Exec      func(proto, payload, extension, file, outputDir string)
+	Decrypt   func(proto, payload, extension, file string) (string, error)
 }
 
 func Register(m Module) {

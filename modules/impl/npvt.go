@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -22,44 +21,27 @@ func init() {
 		ApkAuthor: "https://play.google.com/store/apps/details?id=com.napsternetlabs.napsternetv",
 		Proto:     []string{"NPVT1"},
 		Extension: ".npvt",
-		Exec: func(proto, payload, extension, file, outputDir string) {
-
+		Decrypt: func(proto, payload, extension, file string) (string, error) {
 			blobs, err := loadBlobsFromFile(file)
 			if err != nil {
-				fmt.Println("error loading file:", err)
-				os.Exit(1)
+				return "", err
 			}
-			var dataList = blobs
-
-			for _, data := range dataList {
+			var result strings.Builder
+			for _, data := range blobs {
 				if len(data) < 16 {
-					fmt.Println("  too short to contain a 16-byte nonce, skipping")
 					continue
 				}
 				pt, err := decrypt(data)
 				if err != nil {
-					fmt.Println("  decrypt error:", err)
 					continue
 				}
 				var asJSON bytes.Buffer
-				if json.Indent(&asJSON, pt, "  ", "  ") == nil {
-					fmt.Println(asJSON.String())
-					outputFile := filepath.Join(outputDir, strings.TrimSuffix(filepath.Base(file), ".npvt")+".txt")
-
-					f, err := os.OpenFile(outputFile, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
-					if err != nil {
-						fmt.Printf("Error opening %s: %v\n", outputFile, err)
-						return
-					}
-
-					if _, err := f.WriteString(asJSON.String()); err != nil {
-						fmt.Printf("Error writing to %s: %v\n", outputFile, err)
-						return
-					}
-					f.Close()
+				if json.Indent(&asJSON, pt, "", "  ") == nil {
+					result.WriteString(asJSON.String())
+					result.WriteString("\n")
 				}
 			}
-
+			return result.String(), nil
 		},
 	})
 }

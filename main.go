@@ -58,7 +58,7 @@ func init() {
 	fmt.Println(utils.ColorizeGradientText(banner, colorgrad.Oranges()))
 	fmt.Println(utils.ColorizeGradientText(disclaimer, colorgrad.Reds()))
 
-	flag.StringVar(&InputDir, "input", "configs", "Input directory containing .nm files")
+	flag.StringVar(&InputDir, "input", "configs", "Input directory containing config files")
 	flag.StringVar(&OutputDir, "output", "output", "Directory to save decrypted files")
 	flag.Parse()
 	flag.Usage = func() {
@@ -68,10 +68,10 @@ func init() {
 }
 
 func main() {
-	if err := os.MkdirAll("configs", 0755); err != nil {
+	if err := os.MkdirAll(InputDir, 0755); err != nil {
 		panic(err)
 	}
-	if err := os.MkdirAll("output", 0755); err != nil {
+	if err := os.MkdirAll(OutputDir, 0755); err != nil {
 		panic(err)
 	}
 
@@ -86,11 +86,6 @@ func main() {
 		if !entry.IsDir() {
 			files = append(files, filepath.Join(InputDir, entry.Name()))
 		}
-	}
-
-	if err := os.MkdirAll(OutputDir, os.ModePerm); err != nil {
-		fmt.Println("Error creating output directory:", err)
-		return
 	}
 
 	for _, file := range files {
@@ -120,42 +115,53 @@ func main() {
 				}
 
 				fmt.Printf("[Success] Module '%s' handling file via extension: %s\n", module.Name, file)
-				module.Exec(protocol, payload, fileExt, file, OutputDir)
+				decrypted, err := module.Decrypt(protocol, payload, fileExt, file)
+				if err != nil {
+					fmt.Printf("[Error] %v\n", err)
+				} else {
+					outputFile := filepath.Join(OutputDir, strings.TrimSuffix(filepath.Base(file), fileExt)+".txt")
+					os.WriteFile(outputFile, []byte(decrypted), 0644)
+					fmt.Printf("[+] Saved to: %s\n", outputFile)
+				}
 				moduleFound = true
 				break
 			}
 		}
 
 		if !moduleFound {
-			if !strings.Contains(content, "://") {
-				fmt.Printf("Invalid format in %s: missing protocol separator '://'\n", file)
-				continue
-			}
+			if strings.Contains(content, "://") {
+				parts := strings.SplitN(content, "://", 2)
+				protocol = parts[0]
+				payload = parts[1]
 
-			parts := strings.SplitN(content, "://", 2)
-			protocol = parts[0]
-			payload = parts[1]
-
-			for _, module := range modules.Registry {
-				matchFound := false
-				for _, protoPattern := range module.Proto {
-					if strings.HasSuffix(protoPattern, "*") {
-						prefix := strings.TrimSuffix(protoPattern, "*")
-						if strings.HasPrefix(protocol, prefix) {
+				for _, module := range modules.Registry {
+					matchFound := false
+					for _, protoPattern := range module.Proto {
+						if strings.HasSuffix(protoPattern, "*") {
+							prefix := strings.TrimSuffix(protoPattern, "*")
+							if strings.HasPrefix(protocol, prefix) {
+								matchFound = true
+								break
+							}
+						} else if protocol == protoPattern {
 							matchFound = true
 							break
 						}
-					} else if protocol == protoPattern {
-						matchFound = true
+					}
+
+					if matchFound {
+						fmt.Printf("[Success] Module '%s' handling file via protocol: %s\n", module.Name, file)
+						decrypted, err := module.Decrypt(protocol, payload, fileExt, file)
+						if err != nil {
+							fmt.Printf("[Error] %v\n", err)
+						} else {
+							outputFile := filepath.Join(OutputDir, strings.TrimSuffix(filepath.Base(file), fileExt)+".txt")
+							os.WriteFile(outputFile, []byte(decrypted), 0644)
+							fmt.Printf("[+] Saved to: %s\n", outputFile)
+						}
+						moduleFound = true
 						break
 					}
-				}
-
-				if matchFound {
-					fmt.Printf("[Success] Module '%s' handling file via protocol: %s\n", module.Name, file)
-					module.Exec(protocol, payload, fileExt, file, OutputDir)
-					moduleFound = true
-					break
 				}
 			}
 		}

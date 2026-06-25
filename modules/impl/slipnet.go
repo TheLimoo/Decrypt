@@ -2,21 +2,12 @@ package impl
 
 import (
 	"Pantegnos/modules"
-	"Pantegnos/utils"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"log"
-	"os"
-	"path/filepath"
 	"strings"
-
-	"github.com/mazznoer/colorgrad"
-	"golang.org/x/crypto/pbkdf2"
-	"golang.org/x/term"
 )
 
 const (
@@ -67,65 +58,26 @@ func init() {
 		ApkAuthor: "https://github.com/anonvector/SlipNet/releases/",
 		Proto:     []string{"slipnet-enc", "slipnet", "slipnet-bundle-enc"},
 		Extension: ".slip",
-		Exec: func(proto, payload, extension, file, outputDir string) {
+		Decrypt: func(proto, payload, extension, file string) (string, error) {
 
 			if proto == "slipnet-bundle-enc" {
-				fmt.Printf("[*] Processing SlipNet Password Bundle configuration: %s\n", file)
-
-				//Take a look at this gay ahh setup lol xd
-				fmt.Print(utils.ColorizeGradientText("Enter bundle password: ", colorgrad.Rainbow()))
-				passwordBytes, err := term.ReadPassword(int(os.Stdin.Fd()))
-				fmt.Println()
-				if err != nil {
-					fmt.Printf("[!] Failed to read password: %v\n", err)
-					return
-				}
-				password := strings.TrimSpace(string(passwordBytes))
-
-				if password == "" {
-					fmt.Println("[!] Password cannot be empty")
-					return
-				}
-
-				decrypted, err := decryptBundleBlob(payload, password)
-				if err != nil {
-					fmt.Printf("[!] Failed to decrypt bundle %s: %v\n", file, err)
-					return
-				}
-
-				outputFile := filepath.Join(outputDir, strings.TrimSuffix(filepath.Base(file), ".slip")+"_bundle.txt")
-				if err := os.WriteFile(outputFile, []byte(decrypted), 0644); err != nil {
-					fmt.Printf("Error writing %s: %v\n", outputFile, err)
-					return
-				}
-				fmt.Printf("[+] Successfully decrypted bundle and saved to: %s\n", outputFile)
-				return
+				return "", fmt.Errorf("password-protected bundles are not supported yet in the bot. Please use a plaintext or standard encrypted .slip file.")
 			}
 
 			if proto == "slipnet" {
 				data, err := base64.StdEncoding.DecodeString(payload)
 				if err != nil {
-					log.Println("Error decoding base64 payload:", err)
+					return "", fmt.Errorf("error decoding base64 payload: %v", err)
 				}
-				formattedProfile := parseProfile(string(data))
-				fmt.Println(formattedProfile)
-				return
+				return parseProfile(string(data)), nil
 			}
 
-			fmt.Printf("[*] Processing SlipNet configuration: %s\n", file)
 			decrypted, err := decryptBlob(KEY_HEX, payload)
 			if err != nil {
-				fmt.Printf("[!] Failed to decrypt %s: %v\n", file, err)
-				return
+				return "", fmt.Errorf("failed to decrypt: %v", err)
 			}
 
-			formattedProfile := parseProfile(decrypted)
-			outputFile := filepath.Join(outputDir, strings.TrimSuffix(filepath.Base(file), ".slip")+".txt")
-			if err := os.WriteFile(outputFile, []byte(formattedProfile), 0644); err != nil {
-				fmt.Printf("Error writing %s: %v\n", outputFile, err)
-				return
-			}
-			fmt.Printf("[+] Successfully decrypted and saved to: %s\n", outputFile)
+			return parseProfile(decrypted), nil
 		},
 	})
 }
@@ -206,51 +158,5 @@ func decryptBlob(keyHex, blobStr string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("decryption failed (check key/iv): %v", err)
 	}
-	return string(plaintext), nil
-}
-
-func decryptBundleBlob(blobStr string, password string) (string, error) {
-	cleanedBlob := strings.NewReplacer("\n", "", "\r", "", " ", "").Replace(blobStr)
-
-	data, err := base64.StdEncoding.DecodeString(cleanedBlob)
-	if err != nil {
-		return "", fmt.Errorf("bundle base64 decode: %v", err)
-	}
-
-	// Version(1) + Salt(16) + IV(12) + Tag overhead (16)
-	minRequiredLength := 1 + SALT_LENGTH + IV_LENGTH + 16
-	if len(data) < minRequiredLength {
-		return "", fmt.Errorf("encrypted bundle is truncated or invalid")
-	}
-
-	if data[0] != FORMAT_VERSION {
-		return "", fmt.Errorf("unsupported encrypted bundle format version: 0x%02x", data[0])
-	}
-
-	saltStart := 1
-	ivStart := saltStart + SALT_LENGTH
-	ciphertextStart := ivStart + IV_LENGTH
-
-	salt := data[saltStart:ivStart]
-	iv := data[ivStart:ciphertextStart]
-	ciphertextWithTag := data[ciphertextStart:]
-
-	derivedKey := pbkdf2.Key([]byte(password), salt, PBKDF2_ITERATIONS, KEY_SIZE_BYTES, sha256.New)
-
-	block, err := aes.NewCipher(derivedKey)
-	if err != nil {
-		return "", fmt.Errorf("cipher initialization block failure: %v", err)
-	}
-
-	aesgcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", fmt.Errorf("gcm block failure: %v", err)
-	}
-
-	plaintext, err := aesgcm.Open(nil, iv, ciphertextWithTag, nil)
-	if err != nil {
-		return "", fmt.Errorf("wrong password or corrupted bundle data payload")
-	}
-
 	return string(plaintext), nil
 }
