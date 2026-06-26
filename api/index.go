@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"Pantegnos/modules"
 	_ "Pantegnos/modules/impl"
@@ -16,22 +17,34 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-var bot *tgbotapi.BotAPI
+var (
+	bot     *tgbotapi.BotAPI
+	once    sync.Once
+	initErr error
+)
 
-func init() {
+func initializeBot() {
 	token := os.Getenv("TELEGRAM_BOT_TOKEN")
 	if token == "" {
-		log.Fatal("TELEGRAM_BOT_TOKEN environment variable is not set")
+		initErr = fmt.Errorf("TELEGRAM_BOT_TOKEN environment variable is not set")
+		return
 	}
 
-	var err error
-	bot, err = tgbotapi.NewBotAPI(token)
-	if err != nil {
-		log.Fatalf("Failed to create bot: %v", err)
-	}
+	bot, initErr = tgbotapi.NewBotAPI(token)
 }
 
 func Handler(w http.ResponseWriter, r *http.Request) {
+	// Initialize bot lazily
+	once.Do(initializeBot)
+
+	if initErr != nil {
+		log.Printf("Bot initialization failed: %v", initErr)
+		// Return 200 to Telegram to prevent it from retrying failed requests repeatedly
+		// but log the error so it shows up in Vercel logs.
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -153,11 +166,12 @@ func handleDocument(message *tgbotapi.Message) {
 	tmpFile, err := os.CreateTemp("", "pantegnos-*"+fileExt)
 	if err != nil {
 		log.Printf("Error creating temp file: %v", err)
-	} else {
-		defer os.Remove(tmpFile.Name())
-		tmpFile.Write(data)
-		tmpFile.Close()
+		replyWithError(message.Chat.ID, "System error: could not process file.")
+		return
 	}
+	defer os.Remove(tmpFile.Name())
+	tmpFile.Write(data)
+	tmpFile.Close()
 
 	var protocol, payload string
 	var decrypted string

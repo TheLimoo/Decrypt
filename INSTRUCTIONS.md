@@ -7,8 +7,10 @@
 ### 2. Deploy to Vercel
 *   Push this code to a GitHub repository.
 *   Import the repository into [Vercel](https://vercel.com).
-*   Add an Environment Variable:
-    *   `TELEGRAM_BOT_TOKEN`: Your bot's API Token.
+*   **Settings to Change:**
+    *   Vercel should automatically detect the Go project.
+    *   Ensure the **Environment Variable** `TELEGRAM_BOT_TOKEN` is set before or during deployment.
+    *   The project is configured for **Go 1.23**. If you have issues, check that Vercel is using the correct Go runtime.
 *   Deploy the project.
 
 ### 3. Set the Webhook Manually
@@ -22,7 +24,12 @@ Replace `<YOUR_BOT_TOKEN>` with your bot token and `<YOUR_VERCEL_URL>` with your
 
 **Note:** The URL must end with `/api` because the Go function is located in the `api/` directory.
 
-### 4. Verify
+### 4. Troubleshooting
+If the bot doesn't respond:
+1. Check the Vercel **Logs** for any error messages.
+2. Ensure `TELEGRAM_BOT_TOKEN` is correct.
+3. Make sure you visited the `setWebhook` URL and received a `{"ok":true,...}` response.
+
+### 5. Features
 *   Go to your bot on Telegram and type `/start`.
-*   You should see the home menu with buttons.
 *   Upload a `.slip`, `.nm`, `.hat`, `.happ`, or `.npvt` file to decrypt it!
